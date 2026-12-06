@@ -20,6 +20,14 @@ Needs Qt 6.3 or newer and a C++20 compiler.
 
     cmake -B build && cmake --build build && ctest --test-dir build
 
+**Install:**
+
+Each tagged release (`v1.2.3`) provides, built by `.github/workflows/release.yml`:
+
+- Windows: `Registerer-<version>-setup.exe` installer, or the portable `.zip`
+- macOS: `Registerer-<version>-macos.dmg` (Apple Silicon; not signed/notarized, so right-click > Open the first time)
+- Linux: `registerer_<version>_amd64.deb` (`sudo apt install ./registerer_*.deb`)
+
 **License:**
 
 Registerer is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 2 of the License, or (at your option) any later version.

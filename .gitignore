@@ -59,3 +59,6 @@ ui_*.h
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+dist/
+dist_setup/

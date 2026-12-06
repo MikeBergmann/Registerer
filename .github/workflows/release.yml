@@ -1,0 +1,140 @@
+name: Release
+
+# Builds installable packages for all three platforms and attaches them to a GitHub release.
+# Tag a version (git tag v1.2.3 && git push --tags) or start it manually to just get the artifacts.
+on:
+  push:
+    tags: [ 'v[0-9]*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ qt6-base-dev libgtest-dev dpkg-dev
+
+      - name: Build .deb
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          cpack --config build/CPackConfig.cmake -B build/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: build/dist/*.deb
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          host: mac
+          arch: clang_64
+          cache: true
+
+      - name: Install build tools
+        run: brew install ninja googletest
+
+      - name: Build and deploy
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          macdeployqt build/Registerer.app
+          VERSION=$(cat build/version.txt)
+          mkdir -p dist
+          # macdeployqt's own -dmg is skipped: hdiutil gives a plain, reproducible image.
+          hdiutil create -volname Registerer -srcfolder build/Registerer.app -ov -format UDZO "dist/Registerer-$VERSION-macos.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/*.dmg
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          host: windows
+          arch: win64_mingw
+          tools: tools_mingw1310
+          cache: true
+
+      - name: Use Qt's MinGW toolchain
+        shell: bash
+        run: echo "$(cygpath -u "$QT_ROOT_DIR/../../Tools/mingw1310_64/bin")" >> "$GITHUB_PATH"
+
+      - name: Install GTest
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git "$RUNNER_TEMP/googletest"
+          cmake -S "$RUNNER_TEMP/googletest" -B "$RUNNER_TEMP/googletest/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/gtest"
+          cmake --build "$RUNNER_TEMP/googletest/build"
+          cmake --install "$RUNNER_TEMP/googletest/build"
+          echo "GTest_ROOT=$RUNNER_TEMP/gtest" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Deploy
+        shell: bash
+        run: |
+          mkdir dist
+          cp build/Registerer.exe dist/
+          cp LICENSE.txt dist/
+          windeployqt --no-translations --no-opengl-sw --no-system-d3d-compiler dist/Registerer.exe
+
+      - name: Installer and portable zip
+        shell: bash
+        run: |
+          VERSION=$(cat build/version.txt)
+          # Inno Setup is preinstalled on the windows runners.
+          iscc "//DAppVersion=$VERSION" packaging/installer.iss
+          7z a "dist_setup/Registerer-$VERSION-windows-portable.zip" ./dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist_setup/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ linux, macos, windows ]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --generate-notes

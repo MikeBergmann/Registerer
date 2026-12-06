@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Registerer
+Comment=Hex/Bin/Dec converter for hardware registers
+Exec=Registerer
+Icon=registerer
+Categories=Development;Utility;
